@@ -2,11 +2,13 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
+import { RealtimeGame } from "./src/realtime.js";
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
 const publicDir = join(__dirname, "public");
 const port = Number(process.env.PORT || 4173);
 const host = process.env.HOST || "127.0.0.1";
+export const realtimeGame = new RealtimeGame();
 
 const mimeTypes = new Map([
   [".html", "text/html; charset=utf-8"],
@@ -49,6 +51,10 @@ export const server = createServer(async (req, res) => {
     res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
     res.end("Not found");
   }
+});
+
+server.on("upgrade", (req, socket) => {
+  realtimeGame.handleUpgrade(req, socket);
 });
 
 function sendJson(res, statusCode, payload) {

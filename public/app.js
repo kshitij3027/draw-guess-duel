@@ -1,5 +1,7 @@
 const els = {
   connectionStatus: document.querySelector("#connectionStatus"),
+  playerName: document.querySelector("#playerName"),
+  roomCode: document.querySelector("#roomCode"),
   playersList: document.querySelector("#playersList"),
   promptText: document.querySelector("#promptText"),
   turnText: document.querySelector("#turnText"),
@@ -11,16 +13,22 @@ const els = {
   endTurnButton: document.querySelector("#endTurnButton")
 };
 
+const state = {
+  socket: null,
+  selfId: null,
+  room: null
+};
+
 setPreviewState();
 
 els.guessForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  appendMessage("System", "Multiplayer guessing comes in the next slice.");
+  appendMessage("System", "Guess validation comes in the next slice.");
   els.guessInput.value = "";
 });
 
 els.joinButton.addEventListener("click", () => {
-  appendMessage("System", "Server connection comes in the next slice.");
+  joinRoom();
 });
 
 els.clearButton.addEventListener("click", () => {
@@ -32,11 +40,12 @@ els.endTurnButton.addEventListener("click", () => {
 });
 
 function setPreviewState() {
-  els.connectionStatus.textContent = "Offline preview";
+  els.connectionStatus.textContent = "Not connected";
   els.playersList.innerHTML = "";
   const waiting = document.createElement("li");
-  waiting.textContent = "Waiting for multiplayer";
+  waiting.textContent = "Join a room to begin";
   els.playersList.append(waiting);
+  setGameEnabled(false);
 }
 
 function appendMessage(author, text) {
@@ -45,4 +54,111 @@ function appendMessage(author, text) {
   message.textContent = `${author}: ${text}`;
   els.messages.append(message);
   els.messages.scrollTop = els.messages.scrollHeight;
+}
+
+function joinRoom() {
+  const name = els.playerName.value.trim() || "Player";
+  const roomCode = els.roomCode.value.trim() || "DUEL";
+
+  els.playerName.value = name;
+  els.roomCode.value = roomCode.toUpperCase();
+  els.connectionStatus.textContent = "Connecting";
+  els.joinButton.disabled = true;
+
+  if (state.socket) {
+    state.socket.close();
+  }
+
+  const protocol = window.location.protocol === "https:" ? "wss" : "ws";
+  const socket = new WebSocket(`${protocol}://${window.location.host}`);
+  state.socket = socket;
+
+  socket.addEventListener("open", () => {
+    els.connectionStatus.textContent = "Connected";
+    send({ type: "join", name, roomCode });
+  });
+
+  socket.addEventListener("message", (event) => {
+    handleServerMessage(JSON.parse(event.data));
+  });
+
+  socket.addEventListener("close", () => {
+    els.connectionStatus.textContent = "Disconnected";
+    els.joinButton.disabled = false;
+    state.socket = null;
+    state.selfId = null;
+    state.room = null;
+    setPreviewState();
+  });
+
+  socket.addEventListener("error", () => {
+    els.connectionStatus.textContent = "Connection error";
+    els.joinButton.disabled = false;
+  });
+}
+
+function handleServerMessage(message) {
+  if (message.type === "hello") {
+    state.selfId = message.playerId;
+    return;
+  }
+
+  if (message.type === "state") {
+    state.selfId = message.selfId;
+    state.room = message.room;
+    renderRoom();
+    return;
+  }
+
+  if (message.type === "system") {
+    appendMessage("System", message.text);
+    return;
+  }
+
+  if (message.type === "error") {
+    appendMessage("System", message.message);
+    els.connectionStatus.textContent = "Needs attention";
+    els.joinButton.disabled = false;
+  }
+}
+
+function renderRoom() {
+  els.connectionStatus.textContent = `Room ${state.room.code}`;
+  els.joinButton.disabled = false;
+  els.playersList.innerHTML = "";
+
+  for (const player of state.room.players) {
+    const item = document.createElement("li");
+    const name = document.createElement("span");
+    const score = document.createElement("strong");
+    name.textContent = player.id === state.selfId ? `${player.name} (you)` : player.name;
+    score.textContent = `${player.score} pts`;
+    item.append(name, score);
+    els.playersList.append(item);
+  }
+
+  if (state.room.players.length < 2) {
+    appendMessage("System", "Waiting for a second player.");
+    els.promptText.textContent = "Share the room code";
+    els.turnText.textContent = "Waiting";
+  } else {
+    els.promptText.textContent = "Ready for turns";
+    els.turnText.textContent = "Both players joined";
+  }
+
+  setGameEnabled(state.room.players.length === 2);
+}
+
+function send(payload) {
+  if (!state.socket || state.socket.readyState !== WebSocket.OPEN) {
+    appendMessage("System", "You are not connected yet.");
+    return;
+  }
+  state.socket.send(JSON.stringify(payload));
+}
+
+function setGameEnabled(enabled) {
+  els.guessInput.disabled = !enabled;
+  els.clearButton.disabled = !enabled;
+  els.endTurnButton.disabled = !enabled;
 }

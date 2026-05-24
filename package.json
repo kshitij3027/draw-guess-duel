@@ -6,7 +6,9 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "test:smoke": "node tests/smoke-http.test.js"
+    "test": "node tests/smoke-http.test.js && node tests/ws-room.test.js",
+    "test:smoke": "node tests/smoke-http.test.js",
+    "test:rooms": "node tests/ws-room.test.js"
   },
   "engines": {
     "node": ">=20"
