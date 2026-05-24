@@ -59,6 +59,7 @@ try {
   const nextTurn = await nextMessage(alice, "state");
   assert.equal(nextTurn.room.turnNumber, 3);
   assert.equal(nextTurn.room.role, "drawer");
+  assert.notEqual(nextTurn.room.secretWord, afterCorrect.room.secretWord);
 } finally {
   for (const client of clients) {
     client.close();

@@ -10,16 +10,27 @@ const els = {
   guessInput: document.querySelector("#guessInput"),
   joinButton: document.querySelector("#joinButton"),
   clearButton: document.querySelector("#clearButton"),
-  endTurnButton: document.querySelector("#endTurnButton")
+  endTurnButton: document.querySelector("#endTurnButton"),
+  canvas: document.querySelector("#drawingCanvas"),
+  colorPicker: document.querySelector("#colorPicker"),
+  brushSize: document.querySelector("#brushSize")
 };
 
 const state = {
+  drawing: false,
+  lastPoint: null,
+  lastTurnKey: null,
   socket: null,
   selfId: null,
   room: null
 };
 
+const canvasContext = els.canvas.getContext("2d");
+canvasContext.lineCap = "round";
+canvasContext.lineJoin = "round";
+
 setPreviewState();
+clearCanvas();
 
 els.guessForm.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -35,7 +46,8 @@ els.joinButton.addEventListener("click", () => {
 });
 
 els.clearButton.addEventListener("click", () => {
-  appendMessage("System", "Drawing tools come in a later slice.");
+  clearCanvas();
+  send({ type: "clear" });
 });
 
 els.endTurnButton.addEventListener("click", () => {
@@ -131,6 +143,16 @@ function handleServerMessage(message) {
     return;
   }
 
+  if (message.type === "draw") {
+    drawSegment(message.segment);
+    return;
+  }
+
+  if (message.type === "clear") {
+    clearCanvas();
+    return;
+  }
+
   if (message.type === "error") {
     appendMessage("System", message.message);
     els.connectionStatus.textContent = "Needs attention";
@@ -139,6 +161,12 @@ function handleServerMessage(message) {
 }
 
 function renderRoom() {
+  const nextTurnKey = `${state.room.phase}:${state.room.turnNumber}:${state.room.drawerId}`;
+  if (state.lastTurnKey !== nextTurnKey) {
+    state.lastTurnKey = nextTurnKey;
+    clearCanvas();
+  }
+
   els.connectionStatus.textContent = `Room ${state.room.code}`;
   els.joinButton.disabled = false;
   els.playersList.innerHTML = "";
@@ -183,4 +211,75 @@ function setGameEnabled(enabled, role = "guesser") {
   els.guessInput.disabled = !enabled || role === "drawer";
   els.clearButton.disabled = !enabled || role !== "drawer";
   els.endTurnButton.disabled = !enabled || role !== "drawer";
+  els.canvas.classList.toggle("is-drawing-enabled", enabled && role === "drawer");
+}
+
+els.canvas.addEventListener("pointerdown", (event) => {
+  if (!canUseCanvas()) {
+    return;
+  }
+  els.canvas.setPointerCapture(event.pointerId);
+  state.drawing = true;
+  state.lastPoint = getCanvasPoint(event);
+});
+
+els.canvas.addEventListener("pointermove", (event) => {
+  if (!state.drawing || !canUseCanvas()) {
+    return;
+  }
+
+  const nextPoint = getCanvasPoint(event);
+  const segment = {
+    color: els.colorPicker.value,
+    from: state.lastPoint,
+    size: Number(els.brushSize.value),
+    to: nextPoint
+  };
+
+  drawSegment(segment);
+  send({ type: "draw", ...segment });
+  state.lastPoint = nextPoint;
+});
+
+els.canvas.addEventListener("pointerup", stopDrawing);
+els.canvas.addEventListener("pointercancel", stopDrawing);
+els.canvas.addEventListener("pointerleave", stopDrawing);
+
+function canUseCanvas() {
+  return state.room?.phase === "playing" && state.room.role === "drawer";
+}
+
+function stopDrawing() {
+  state.drawing = false;
+  state.lastPoint = null;
+}
+
+function getCanvasPoint(event) {
+  const rect = els.canvas.getBoundingClientRect();
+  return {
+    x: Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)),
+    y: Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height))
+  };
+}
+
+function drawSegment(segment) {
+  const from = scalePoint(segment.from);
+  const to = scalePoint(segment.to);
+  canvasContext.strokeStyle = segment.color || "#151515";
+  canvasContext.lineWidth = Number(segment.size) || 7;
+  canvasContext.beginPath();
+  canvasContext.moveTo(from.x, from.y);
+  canvasContext.lineTo(to.x, to.y);
+  canvasContext.stroke();
+}
+
+function clearCanvas() {
+  canvasContext.clearRect(0, 0, els.canvas.width, els.canvas.height);
+}
+
+function scalePoint(point) {
+  return {
+    x: point.x * els.canvas.width,
+    y: point.y * els.canvas.height
+  };
 }

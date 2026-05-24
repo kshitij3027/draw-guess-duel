@@ -79,6 +79,16 @@ export class RealtimeGame {
       return;
     }
 
+    if (message.type === "draw") {
+      this.forwardDrawing(connection, message);
+      return;
+    }
+
+    if (message.type === "clear") {
+      this.clearDrawing(connection);
+      return;
+    }
+
     connection.send({ type: "error", message: "Unknown game action." });
   }
 
@@ -173,6 +183,7 @@ export class RealtimeGame {
         phase: "waiting",
         players: [],
         turnNumber: 0,
+        usedWords: [],
         word: null
       };
       this.rooms.set(code, room);
@@ -185,6 +196,7 @@ export class RealtimeGame {
     room.maxTurns = MAX_TURNS;
     room.turnNumber = 1;
     room.currentTurnIndex = 0;
+    room.usedWords = [];
     this.assignTurn(room);
     this.broadcastSystem(room, "Game started.");
     this.sendRoomState(room);
@@ -251,6 +263,42 @@ export class RealtimeGame {
     this.advanceTurn(room);
   }
 
+  forwardDrawing(connection, message) {
+    const room = this.rooms.get(connection.roomCode);
+    if (!this.canDraw(connection, room)) {
+      connection.send({ type: "error", message: "Only the drawer can draw right now." });
+      return;
+    }
+
+    const segment = cleanSegment(message);
+    if (!segment) {
+      return;
+    }
+
+    this.broadcastExcept(room, connection, {
+      type: "draw",
+      playerId: connection.id,
+      segment
+    });
+  }
+
+  clearDrawing(connection) {
+    const room = this.rooms.get(connection.roomCode);
+    if (!this.canDraw(connection, room)) {
+      connection.send({ type: "error", message: "Only the drawer can clear the canvas." });
+      return;
+    }
+
+    this.broadcastExcept(room, connection, {
+      type: "clear",
+      playerId: connection.id
+    });
+  }
+
+  canDraw(connection, room) {
+    return Boolean(room && room.phase === "playing" && connection.id === room.drawerId);
+  }
+
   advanceTurn(room) {
     room.turnNumber += 1;
     if (room.turnNumber > room.maxTurns) {
@@ -271,6 +319,9 @@ export class RealtimeGame {
     const drawer = room.players[room.currentTurnIndex];
     room.drawerId = drawer?.id || null;
     room.word = chooseWord(room);
+    if (room.word) {
+      room.usedWords.push(room.word);
+    }
   }
 
   resetToWaiting(room) {
@@ -278,6 +329,7 @@ export class RealtimeGame {
     room.currentTurnIndex = 0;
     room.drawerId = null;
     room.turnNumber = 0;
+    room.usedWords = [];
     room.word = null;
   }
 
@@ -298,6 +350,14 @@ export class RealtimeGame {
   broadcast(room, payload) {
     for (const connection of room.connections) {
       connection.send(payload);
+    }
+  }
+
+  broadcastExcept(room, excludedConnection, payload) {
+    for (const connection of room.connections) {
+      if (connection !== excludedConnection) {
+        connection.send(payload);
+      }
     }
   }
 }
@@ -478,6 +538,57 @@ function chooseWord(room) {
   if (room.players.length < 2) {
     return null;
   }
-  const index = (room.turnNumber + room.code.length + room.currentTurnIndex) % WORDS.length;
-  return WORDS[index];
+  const baseIndex = (room.turnNumber + room.code.length + room.currentTurnIndex) % WORDS.length;
+  for (let offset = 0; offset < WORDS.length; offset += 1) {
+    const word = WORDS[(baseIndex + offset) % WORDS.length];
+    if (!room.usedWords.includes(word)) {
+      return word;
+    }
+  }
+  return WORDS[baseIndex];
+}
+
+function cleanSegment(message) {
+  const from = cleanPoint(message.from);
+  const to = cleanPoint(message.to);
+  if (!from || !to) {
+    return null;
+  }
+
+  return {
+    color: cleanColor(message.color),
+    from,
+    size: clampNumber(message.size, 2, 24, 7),
+    to
+  };
+}
+
+function cleanPoint(value) {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+
+  const x = Number(value.x);
+  const y = Number(value.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) {
+    return null;
+  }
+
+  return {
+    x: clampNumber(x, 0, 1, 0),
+    y: clampNumber(y, 0, 1, 0)
+  };
+}
+
+function cleanColor(value) {
+  const color = String(value || "");
+  return /^#[0-9a-f]{6}$/i.test(color) ? color : "#151515";
+}
+
+function clampNumber(value, min, max, fallback) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) {
+    return fallback;
+  }
+  return Math.min(max, Math.max(min, number));
 }

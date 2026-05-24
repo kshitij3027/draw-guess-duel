@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "test": "node tests/smoke-http.test.js && node tests/ws-room.test.js && node tests/game-flow.test.js",
+    "test": "node tests/smoke-http.test.js && node tests/ws-room.test.js && node tests/game-flow.test.js && node tests/drawing-sync.test.js",
+    "test:drawing": "node tests/drawing-sync.test.js",
     "test:game": "node tests/game-flow.test.js",
     "test:smoke": "node tests/smoke-http.test.js",
     "test:rooms": "node tests/ws-room.test.js"
