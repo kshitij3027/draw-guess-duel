@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Draw Guess Duel</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <main class="app-shell">
+      <section class="top-bar" aria-label="Game status">
+        <div>
+          <p class="eyebrow">Two-player sketch battle</p>
+          <h1>Draw Guess Duel</h1>
+        </div>
+        <div class="status-pill" id="connectionStatus">Offline preview</div>
+      </section>
+
+      <section class="join-panel" aria-label="Join game">
+        <label>
+          Display name
+          <input id="playerName" autocomplete="name" maxlength="18" placeholder="Player">
+        </label>
+        <label>
+          Room code
+          <input id="roomCode" autocomplete="off" maxlength="12" placeholder="DUEL">
+        </label>
+        <button id="joinButton" type="button">Join room</button>
+      </section>
+
+      <section class="game-layout" aria-label="Game board">
+        <aside class="scoreboard" aria-label="Scoreboard">
+          <h2>Players</h2>
+          <ol id="playersList">
+            <li>Waiting for players</li>
+          </ol>
+        </aside>
+
+        <section class="board-panel" aria-label="Drawing canvas">
+          <div class="round-strip">
+            <div>
+              <p class="eyebrow">Prompt</p>
+              <strong id="promptText">Join a room to begin</strong>
+            </div>
+            <div>
+              <p class="eyebrow">Turn</p>
+              <strong id="turnText">No active turn</strong>
+            </div>
+          </div>
+
+          <canvas id="drawingCanvas" width="900" height="560" aria-label="Drawing surface"></canvas>
+
+          <div class="tool-row" aria-label="Drawing tools">
+            <input id="colorPicker" type="color" value="#151515" aria-label="Brush color">
+            <input id="brushSize" type="range" min="2" max="24" value="7" aria-label="Brush size">
+            <button id="clearButton" type="button">Clear</button>
+            <button id="endTurnButton" type="button">End turn</button>
+          </div>
+        </section>
+
+        <aside class="chat-panel" aria-label="Guesses">
+          <h2>Guesses</h2>
+          <div id="messages" class="messages" aria-live="polite"></div>
+          <form id="guessForm">
+            <input id="guessInput" maxlength="40" placeholder="Type a guess" autocomplete="off">
+            <button type="submit">Send</button>
+          </form>
+        </aside>
+      </section>
+    </main>
+
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>

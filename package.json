@@ -1,0 +1,14 @@
+{
+  "name": "draw-guess-duel",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A small two-player drawing and guessing game with in-memory state.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test:smoke": "node tests/smoke-http.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
