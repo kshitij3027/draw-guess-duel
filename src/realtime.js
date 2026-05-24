@@ -2,6 +2,21 @@ import { createHash, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+const WORDS = [
+  "rocket",
+  "pancake",
+  "guitar",
+  "octopus",
+  "castle",
+  "rainbow",
+  "camera",
+  "dragon",
+  "bicycle",
+  "penguin",
+  "volcano",
+  "trophy"
+];
+const MAX_TURNS = 4;
 
 export class RealtimeGame {
   constructor() {
@@ -49,7 +64,22 @@ export class RealtimeGame {
       return;
     }
 
-    connection.send({ type: "error", message: "Join a room first." });
+    if (!connection.roomCode || !connection.player) {
+      connection.send({ type: "error", message: "Join a room first." });
+      return;
+    }
+
+    if (message.type === "guess") {
+      this.submitGuess(connection, message.guess);
+      return;
+    }
+
+    if (message.type === "endTurn") {
+      this.endTurn(connection);
+      return;
+    }
+
+    connection.send({ type: "error", message: "Unknown game action." });
   }
 
   joinRoom(connection, message) {
@@ -83,6 +113,12 @@ export class RealtimeGame {
     room.players.push(player);
 
     this.broadcastSystem(room, `${name} joined ${code}.`);
+
+    if (room.players.length === 2 && room.phase === "waiting") {
+      this.startGame(room);
+      return;
+    }
+
     this.sendRoomState(room);
   }
 
@@ -118,6 +154,10 @@ export class RealtimeGame {
       return;
     }
 
+    if (room.players.length < 2) {
+      this.resetToWaiting(room);
+    }
+
     this.sendRoomState(room);
   }
 
@@ -127,12 +167,118 @@ export class RealtimeGame {
       room = {
         code,
         connections: new Set(),
+        currentTurnIndex: 0,
+        drawerId: null,
+        maxTurns: MAX_TURNS,
         phase: "waiting",
-        players: []
+        players: [],
+        turnNumber: 0,
+        word: null
       };
       this.rooms.set(code, room);
     }
     return room;
+  }
+
+  startGame(room) {
+    room.phase = "playing";
+    room.maxTurns = MAX_TURNS;
+    room.turnNumber = 1;
+    room.currentTurnIndex = 0;
+    this.assignTurn(room);
+    this.broadcastSystem(room, "Game started.");
+    this.sendRoomState(room);
+  }
+
+  submitGuess(connection, guessValue) {
+    const room = this.rooms.get(connection.roomCode);
+    const guess = cleanGuess(guessValue);
+
+    if (!room || room.phase !== "playing" || !room.word) {
+      connection.send({ type: "error", message: "There is no active word to guess." });
+      return;
+    }
+
+    if (connection.id === room.drawerId) {
+      connection.send({ type: "error", message: "The drawer cannot guess their own word." });
+      return;
+    }
+
+    if (!guess) {
+      return;
+    }
+
+    if (normalizeGuess(guess) === normalizeGuess(room.word)) {
+      const drawer = room.players.find((player) => player.id === room.drawerId);
+      connection.player.score += 100;
+      if (drawer) {
+        drawer.score += 50;
+      }
+
+      this.broadcast(room, {
+        type: "correct",
+        playerId: connection.id,
+        playerName: connection.player.name,
+        word: room.word,
+        guesserPoints: 100,
+        drawerPoints: drawer ? 50 : 0
+      });
+      this.advanceTurn(room);
+      return;
+    }
+
+    this.broadcast(room, {
+      type: "guess",
+      playerId: connection.id,
+      playerName: connection.player.name,
+      text: guess
+    });
+  }
+
+  endTurn(connection) {
+    const room = this.rooms.get(connection.roomCode);
+    if (!room || room.phase !== "playing" || !room.word) {
+      connection.send({ type: "error", message: "There is no active turn to end." });
+      return;
+    }
+
+    if (connection.id !== room.drawerId) {
+      connection.send({ type: "error", message: "Only the drawer can end the turn." });
+      return;
+    }
+
+    this.broadcastSystem(room, `Turn skipped. The word was ${room.word}.`);
+    this.advanceTurn(room);
+  }
+
+  advanceTurn(room) {
+    room.turnNumber += 1;
+    if (room.turnNumber > room.maxTurns) {
+      room.phase = "finished";
+      room.drawerId = null;
+      room.word = null;
+      this.broadcastSystem(room, "Game finished.");
+      this.sendRoomState(room);
+      return;
+    }
+
+    room.currentTurnIndex = (room.currentTurnIndex + 1) % room.players.length;
+    this.assignTurn(room);
+    this.sendRoomState(room);
+  }
+
+  assignTurn(room) {
+    const drawer = room.players[room.currentTurnIndex];
+    room.drawerId = drawer?.id || null;
+    room.word = chooseWord(room);
+  }
+
+  resetToWaiting(room) {
+    room.phase = "waiting";
+    room.currentTurnIndex = 0;
+    room.drawerId = null;
+    room.turnNumber = 0;
+    room.word = null;
   }
 
   sendRoomState(room) {
@@ -140,14 +286,18 @@ export class RealtimeGame {
       connection.send({
         type: "state",
         selfId: connection.id,
-        room: serializeRoom(room)
+        room: serializeRoom(room, connection)
       });
     }
   }
 
   broadcastSystem(room, text) {
+    this.broadcast(room, { type: "system", text });
+  }
+
+  broadcast(room, payload) {
     for (const connection of room.connections) {
-      connection.send({ type: "system", text });
+      connection.send(payload);
     }
   }
 }
@@ -284,15 +434,22 @@ function writePayload(frame, payload, offset, masked) {
   }
 }
 
-function serializeRoom(room) {
+function serializeRoom(room, connection) {
+  const isDrawer = room.drawerId === connection.id;
   return {
     code: room.code,
+    drawerId: room.drawerId,
+    maxTurns: room.maxTurns,
     phase: room.phase,
     players: room.players.map((player) => ({
       id: player.id,
       name: player.name,
       score: player.score
-    }))
+    })),
+    role: isDrawer ? "drawer" : "guesser",
+    secretWord: isDrawer ? room.word : null,
+    turnNumber: room.turnNumber,
+    wordLength: room.word?.length || 0
   };
 }
 
@@ -307,4 +464,20 @@ function cleanRoomCode(value) {
     .toUpperCase()
     .replace(/[^A-Z0-9-]/g, "")
     .slice(0, 12);
+}
+
+function cleanGuess(value) {
+  return String(value || "").trim().replace(/\s+/g, " ").slice(0, 40);
+}
+
+function normalizeGuess(value) {
+  return String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function chooseWord(room) {
+  if (room.players.length < 2) {
+    return null;
+  }
+  const index = (room.turnNumber + room.code.length + room.currentTurnIndex) % WORDS.length;
+  return WORDS[index];
 }

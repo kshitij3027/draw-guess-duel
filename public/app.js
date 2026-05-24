@@ -23,7 +23,10 @@ setPreviewState();
 
 els.guessForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  appendMessage("System", "Guess validation comes in the next slice.");
+  const guess = els.guessInput.value.trim();
+  if (guess) {
+    send({ type: "guess", guess });
+  }
   els.guessInput.value = "";
 });
 
@@ -36,7 +39,7 @@ els.clearButton.addEventListener("click", () => {
 });
 
 els.endTurnButton.addEventListener("click", () => {
-  appendMessage("System", "Turn controls come in a later slice.");
+  send({ type: "endTurn" });
 });
 
 function setPreviewState() {
@@ -115,6 +118,19 @@ function handleServerMessage(message) {
     return;
   }
 
+  if (message.type === "guess") {
+    appendMessage(message.playerName, message.text);
+    return;
+  }
+
+  if (message.type === "correct") {
+    appendMessage(
+      "System",
+      `${message.playerName} guessed ${message.word} (+${message.guesserPoints}); drawer +${message.drawerPoints}.`
+    );
+    return;
+  }
+
   if (message.type === "error") {
     appendMessage("System", message.message);
     els.connectionStatus.textContent = "Needs attention";
@@ -138,15 +154,21 @@ function renderRoom() {
   }
 
   if (state.room.players.length < 2) {
-    appendMessage("System", "Waiting for a second player.");
     els.promptText.textContent = "Share the room code";
     els.turnText.textContent = "Waiting";
+  } else if (state.room.phase === "finished") {
+    els.promptText.textContent = "Game finished";
+    els.turnText.textContent = "Final scores";
+  } else if (state.room.role === "drawer") {
+    els.promptText.textContent = `Draw: ${state.room.secretWord}`;
+    els.turnText.textContent = `Turn ${state.room.turnNumber} of ${state.room.maxTurns} - your draw`;
   } else {
-    els.promptText.textContent = "Ready for turns";
-    els.turnText.textContent = "Both players joined";
+    els.promptText.textContent = `${state.room.wordLength} letters`;
+    const drawer = state.room.players.find((player) => player.id === state.room.drawerId);
+    els.turnText.textContent = `Turn ${state.room.turnNumber} of ${state.room.maxTurns} - ${drawer?.name || "Player"} draws`;
   }
 
-  setGameEnabled(state.room.players.length === 2);
+  setGameEnabled(state.room.phase === "playing", state.room.role);
 }
 
 function send(payload) {
@@ -157,8 +179,8 @@ function send(payload) {
   state.socket.send(JSON.stringify(payload));
 }
 
-function setGameEnabled(enabled) {
-  els.guessInput.disabled = !enabled;
-  els.clearButton.disabled = !enabled;
-  els.endTurnButton.disabled = !enabled;
+function setGameEnabled(enabled, role = "guesser") {
+  els.guessInput.disabled = !enabled || role === "drawer";
+  els.clearButton.disabled = !enabled || role !== "drawer";
+  els.endTurnButton.disabled = !enabled || role !== "drawer";
 }
